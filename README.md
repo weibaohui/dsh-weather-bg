@@ -18,7 +18,7 @@
 - ⚡ **动态随机生成** —— 每次天气切换，每颗粒子的速度 / 尺寸 / 相位 / 漂移方向都重新随机化，同一天气每次重排都不一样。
 - 🎚️ **可调** —— 透明度（5%–100%）、强度（粒子数 0.3–2.5×）、刷新周期、显示范围（除左侧栏 / 全屏）、忽略系统「减弱动态效果」。
 - 🧪 **试演** —— 设置页可下拉预演任意天气的视觉效果，不切真实天气。
-- 🛡️ **路由信任栅栏** —— 所有 HTTP / SSE 路由挂 `connection.requestRejection` 信任栅栏（Host/Origin 检查 + 浏览器认证），任意网页无法跨站调你的 API。
+- 🛡️ **路由信任栅栏** —— 所有 HTTP / SSE 路由声明 `auth: 'required'`：DSH 0.3.x 由宿主准入并传入 owner peer，插件只校验 peer；旧宿主回退 `connection.requestRejection`（fail-closed），拒绝统一非空 JSON，任意网页无法跨站调你的 API。
 - 📦 **零运行时依赖** —— 除可选的 `@weibaohui/dsh-plugin-kit` 事件枢纽外零 npm 运行时依赖；画布引擎纯 Canvas2D。
 
 ## 数据源
@@ -43,7 +43,7 @@ cd ~/projects/ts/dsh-plugins/dsh-weather-bg
 npm install
 npm run build:client   # 生成 client/bundle.js
 npm run check          # 语法检查
-npm test               # 离线测试（19 项）
+npm test               # 离线测试（含 0.3.0 鉴权契约回归）
 ```
 
 ## 使用
@@ -98,10 +98,21 @@ python3 -m http.server 8099
 - **storageDomain 表 spec 必须带 `valueSchema`** —— 缺了它存量记录一旦存在整个域打不开，`configTable` 永远 null，保存只落内存（dsh-matrix / dsh-fireworks 2026-09 翻车）。本插件每张表给 `valueSchema: { parse: (v) => v }` + `invalidRecords: 'backup-and-skip'`。
 - **POST 保存先 `await domainPromise` 再 put** —— 启动瞬间的保存不能因 `configTable` 未就位而漏写。
 - **客户端 `fetch` 对 4xx/5xx 不 reject** —— POST 配置必须 `if (!r.ok) throw`，失败时回读 GET 让面板弹回真实状态。
-- **每条路由挂 `connection.requestRejection(req)` 信任栅栏** —— 否则任意网页都能跨站调你的 API。
+- **每条路由声明 `auth: 'required'` 并校验宿主传入的 owner peer**（旧宿主回退 `connection.requestRejection(req)`，fail-closed）—— 否则任意网页都能跨站调你的 API；DSH 0.3.0 已删除 `connection.requestRejection`，直接调用会变成宿主 400。
 - **画布是替换元素，必须显式 CSS 宽高** —— `inset:0` + `width:auto` 只会用 backing store 固有尺寸（dsh-matrix 曾因此画布 1280px 盖住侧栏）。本插件写 `width:100%;height:100%`。
 - **明暗主题用 MutationObserver 事件驱动，禁止轮询** —— 监听 `html`/`body` 的 attributes 变化即即时跟随；`matchMedia('(prefers-color-scheme: dark)')` 兜住 system 模式下的系统切换；初次挂载同步探测一次。
 - **画布盒子变化只用自己的 ResizeObserver 盯自己** —— 不观察 html/body、不监听 window resize、不轮询。
+
+## 版本兼容性
+
+本插件与 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`@deepseek-ai/dsh`）的版本对应关系：
+
+| 插件版本 | 适配 dsh 版本 | 备注 |
+|---------|--------------|------|
+| 0.2.0 | 0.3.0-rc.4 | 适配 DSH 0.3 宿主鉴权契约：路由声明 `auth: 'required'` 并使用宿主传入的 owner peer；旧宿主保留 `connection.requestRejection` 回退（fail-closed），拒绝统一非空 JSON；隔离真机验证加载、API 200/401/403、设置页与粒子背景渲染均通过 |
+| 0.1.0 | 0.1.7-rc.2 | 首个版本（未发布）：天气背景 + 设置页 |
+
+> **发版约定**：每次发布新版本时，请在上表追加一行，记录该插件版本实际验证所用的 `@deepseek-ai/dsh` 版本。`package.json` 的 `engines.dsh` 声明最低支持版本；本表记录实际验证版本，二者配合使用。
 
 ## License
 

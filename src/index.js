@@ -23,8 +23,10 @@
  *   地理：https://geocoding-api.open-meteo.com/v1/search
  * 全部出站请求挂 AbortController 8s 超时，失败永不拖垮宿主。
  *
- * 路由信任栅栏沿用 dsh-flow / dsh-matrix 同款：connection.requestRejection 的
- * Host/Origin 检查 + 浏览器认证。除可选的 dsh-plugin-kit 事件枢纽外零 npm 运行时依赖。
+ * 路由信任栅栏：新宿主（DSH 0.3.x）由 webServer 的 auth:'required' 准入并传入
+ * owner peer，插件只校验 peer（绝不触碰已删除的 connection.requestRejection）；
+ * 旧宿主回退 connection.requestRejection（fail-closed 包 try/catch）。拒绝统一
+ * 非空 JSON。除可选的 dsh-plugin-kit 事件枢纽外零 npm 运行时依赖。
  */
 
 // 共享事件推送枢纽（@weibaohui/dsh-plugin-kit ≥0.4）：库缺席（未安装）时为
@@ -258,6 +260,69 @@ function readBody(req, limit) {
   })
 }
 
+function normalizeAuthStatus(value) {
+  const status = Number(value)
+  if (!Number.isInteger(status) || status < 400 || status > 599) return 403
+  return status
+}
+
+function authErrorMessage(status) {
+  if (status === 401) return 'unauthorized: connection trust check rejected the request'
+  if (status === 503) return 'authentication unavailable: connection trust check failed'
+  return 'forbidden: connection trust check rejected the request'
+}
+
+function sendAuthError(res, status, error) {
+  const safe = normalizeAuthStatus(status)
+  const message = typeof error === 'string' && error !== '' ? error : authErrorMessage(safe)
+  try {
+    res.writeHead(safe, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify({ error: message }))
+  } catch { /* 客户端早断：响应写不回去就算了 */ }
+}
+
+function resolvePermissionRejection(ctx, req, hasPeerArg, peer, logger) {
+  if (hasPeerArg) {
+    if (peer === null || typeof peer !== 'object') {
+      return { status: 403, error: 'forbidden: authenticated peer required' }
+    }
+    const principal = peer.principal
+    if (principal === null || typeof principal !== 'object' || principal.kind !== 'owner') {
+      return { status: 403, error: 'forbidden: owner access required' }
+    }
+    if (peer.signal !== undefined && peer.signal !== null && peer.signal.aborted === true) {
+      return { status: 401, error: 'unauthorized: peer is no longer active' }
+    }
+    return undefined
+  }
+  let connection
+  try {
+    connection = ctx.connection
+  } catch (error) {
+    try { logger.warn(`connection 服务访问失败，按未认证拒绝: ${error && error.message || error}`) } catch {}
+    return { status: 403, error: 'forbidden: connection trust check failed' }
+  }
+  if (connection === undefined || connection === null) return undefined
+  let rejection
+  try {
+    if (typeof connection.requestRejection !== 'function') {
+      // 只有 admit() 的过渡宿主本应经 webServer 传入 peer；没有 peer 就 fail-closed。
+      // 两者都没有的更早宿主没有鉴权栅栏，保持放行。
+      if (typeof connection.admit === 'function') {
+        return { status: 403, error: 'forbidden: authenticated peer required' }
+      }
+      return undefined
+    }
+    rejection = connection.requestRejection(req)
+  } catch (error) {
+    try { logger.warn(`connection trust check 抛错: ${error && error.message || error}`) } catch {}
+    return { status: 403, error: 'forbidden: connection trust check failed' }
+  }
+  if (rejection === undefined || rejection === null) return undefined
+  const status = normalizeAuthStatus(rejection)
+  return { status, error: authErrorMessage(status) }
+}
+
 module.exports = {
   name: 'dsh-weather-bg',
   inject: ['webServer', 'connection', 'storageDomain'],
@@ -266,9 +331,11 @@ module.exports = {
   __internals: {
     normalizeConfig, DEFAULT_CONFIG, REGIONS, CONDITIONS,
     wmoToCondition, parseWeather, parseGeocode, validLatLng,
+    normalizeAuthStatus, resolvePermissionRejection, sendAuthError,
   },
 
   apply(ctx) {
+    const hostLogger = ctx.logger && typeof ctx.logger.warn === 'function' ? ctx.logger : null
     // ── 配置持久化 ───────────────────────────────────────────────────────
     const domainPromise = ctx.storageDomain.open({
       name: 'dsh_weather_bg',
@@ -359,11 +426,20 @@ module.exports = {
       const disposeRoute = ctx.webServer.register({
         kind: 'prefix',
         path: '/dsh-weather-bg/api',
-        handler: async (req, res) => {
-          const rejection = ctx.connection.requestRejection(req)
-          if (rejection !== undefined) {
-            res.writeHead(rejection)
-            res.end()
+        // 新宿主（0.3.x）由 webServer 按 auth:'required' 完成准入并传入 owner
+        // peer；旧宿主只传 (req, res)，由 resolvePermissionRejection 回退到
+        // connection.requestRejection。新宿主路径绝不触碰 connection API。
+        auth: 'required',
+        handler: async (req, res, ...hostArgs) => {
+          const authError = resolvePermissionRejection(
+            ctx,
+            req,
+            hostArgs.length > 0,
+            hostArgs[hostArgs.length - 1],
+            hostLogger,
+          )
+          if (authError !== undefined) {
+            sendAuthError(res, authError.status, authError.error)
             return
           }
           try {
