@@ -58,9 +58,6 @@
   "bugs": {
     "url": "https://github.com/weibaohui/dsh-weather-bg/issues"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "dependencies": {
     "@weibaohui/dsh-plugin-kit": "^0.5.0"
   }

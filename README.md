@@ -1,5 +1,7 @@
 # dsh-weather-bg
 
+[![GitHub Tag](https://img.shields.io/badge/GitHub-v0.2.0-blue)](https://github.com/weibaohui/dsh-weather-bg/tree/v0.2.0)
+
 > dsh 插件 · 随天气变换对话窗背景动画：设置所在地，插件读 [Open-Meteo](https://open-meteo.com/) 公开天气接口，按当前天气状况在会话列上**动态随机生成**对应粒子背景动画——晴日金光浮尘、夜间星空流星、雨柱倾泻带溅起、雪花飘摇、雾带漂移、雷暴锯齿闪电。白昼黑夜随日出日落切换，每次天气切换都重新随机化粒子。画布透明，与对话内容共存。
 
 ## 特性
@@ -32,9 +34,7 @@
 
 ## 安装
 
-```bash
-dsh plugin add @weibaohui/dsh-weather-bg
-```
+0.2.0 按 owner 决定跳过 npm 发布（npm 上无此包），且未创建 GitHub Release v0.2.0。请从 [GitHub tag v0.2.0](https://github.com/weibaohui/dsh-weather-bg/tree/v0.2.0) 获取插件源码并在 DSH profile 中加载。
 
 或本地开发：
 
@@ -109,8 +109,10 @@ python3 -m http.server 8099
 
 | 插件版本 | 适配 dsh 版本 | 备注 |
 |---------|--------------|------|
-| 0.2.0 | 0.3.0-rc.4 | 适配 DSH 0.3 宿主鉴权契约：路由声明 `auth: 'required'` 并使用宿主传入的 owner peer；旧宿主保留 `connection.requestRejection` 回退（fail-closed），拒绝统一非空 JSON；隔离真机验证加载、API 200/401/403、设置页与粒子背景渲染均通过 |
+| 0.2.0 | 0.3.0-rc.4 | 适配 DSH 0.3 宿主鉴权契约：路由声明 `auth: 'required'` 并使用宿主传入的 owner peer；旧宿主保留 `connection.requestRejection` 回退（fail-closed），拒绝统一非空 JSON；隔离真机验证加载、API 200/401/403、设置页与粒子背景渲染均通过；按 owner 决定跳过 npm 发布 |
 | 0.1.0 | 0.1.7-rc.2 | 首个版本（未发布）：天气背景 + 设置页 |
+
+> **分发状态**：0.2.0 按 owner 决定跳过 npm 发布（npm 上无该包），且不创建 GitHub Release；保留 tag v0.2.0 供源码分发。
 
 > **发版约定**：每次发布新版本时，请在上表追加一行，记录该插件版本实际验证所用的 `@deepseek-ai/dsh` 版本。`package.json` 的 `engines.dsh` 声明最低支持版本；本表记录实际验证版本，二者配合使用。
 
