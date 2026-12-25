@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dsh-weather-bg · 天气背景动画 demo</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1a1d24; color: #e6e8ec; font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; overflow: hidden; }
+    #bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+    /* 模拟会话列底色——天气画布铺在其上 */
+    #stage { position: fixed; inset: 0; z-index: -1; background: linear-gradient(180deg, #20242c, #16191f); }
+    body.light #stage { background: linear-gradient(180deg, #f4f6fa, #e6e9f0); }
+    /* 模拟对话内容，验证可读性 */
+    main { position: relative; z-index: 2; max-width: 640px; margin: 0 auto; padding: 56px 24px 96px; }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    p.intro { opacity: .7; font-size: 13px; margin: 0 0 22px; }
+    .chat { background: rgba(28,32,40,.55); border: 1px solid rgba(127,127,127,.18); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; backdrop-filter: blur(2px); }
+    body.light .chat { background: rgba(255,255,255,.6); }
+    .chat .role { font-size: 11px; opacity: .6; margin-bottom: 4px; }
+    .chat .msg { font-size: 14px; line-height: 1.6; }
+    .bar { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; background: rgba(20,22,28,.82); border: 1px solid rgba(127,127,127,.22); border-radius: 10px; backdrop-filter: blur(6px); max-height: 40vh; overflow: auto; }
+    body.light .bar { background: rgba(255,255,255,.85); color: #20242c; }
+    .bar button { font: inherit; font-size: 12px; padding: 4px 9px; border-radius: 6px; border: 1px solid rgba(127,127,127,.3); background: transparent; color: inherit; cursor: pointer; }
+    .bar button.on { background: #4a7dff; color: #fff; border-color: transparent; }
+    .bar label { font-size: 11px; opacity: .7; display: flex; align-items: center; gap: 4px; }
+    .bar input[type=range] { width: 90px; }
+    .bar select { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,.3); background: transparent; color: inherit; }
+    .stats { position: fixed; top: 10px; right: 12px; z-index: 3; font: 11px/1.5 ui-monospace, monospace; opacity: .6; background: rgba(20,22,28,.6); padding: 4px 8px; border-radius: 6px; }
+  </style>
+</head>
+
+<body class="">
+  <div id="stage"></div>
+  <canvas id="bg"></canvas>
+  <div class="stats" id="stats">—</div>
+  <main>
+    <h1>随天气变换对话窗背景</h1>
+    <p class="intro">dsh-weather-bg demo · 选天气条件即时切换粒子背景。画布透明，对话内容透过来。真实使用时天气由 Open-Meteo 接口按所在地拉取，此处手动切换预览。</p>
+    <div class="chat"><div class="role">user</div><div class="msg">帮我把这段代码重构一下，提取出公共的解析逻辑。</div></div>
+    <div class="chat"><div class="role">assistant</div><div class="msg">好的，我先看一下结构。把重复的解析路径收敛到一个 helper，按字段类型分发；坏值回退默认值，保证 total。这样后续新增字段只改一处。</div></div>
+    <div class="chat"><div class="role">user</div><div class="msg">跑一下测试，确认没退化。</div></div>
+  </main>
+  <div class="bar" id="bar">
+    <label>主题<select id="tone"><option value="dark">暗</option><option value="light">亮</option></select></label>
+    <label>透明<input id="opacity" type="range" min="0.05" max="1" step="0.05" value="0.45" /></label>
+    <label>强度<input id="intensity" type="range" min="0.3" max="2.5" step="0.1" value="1" /></label>
+    <span style="opacity:.4">|</span>
+    <span id="conds"></span>
+  </div>
+
+  <!-- engine.js 顶部有 `if (typeof module !== 'undefined' && module.exports) module.exports = {...}`
+       守卫；浏览器里给个 module 垫片即可让导出落到 module.exports，再读出来。 -->
+  <script>var module = { exports: {} }</script>
+  <script src="../client/engine.js"></script>
+  <script>
+    var E = module.exports
+    var canvas = document.getElementById('bg')
+    var engine = E.createWeatherEngine(canvas, {})
+    var condEl = document.getElementById('conds')
+    var statsEl = document.getElementById('stats')
+
+    var COND_LABELS = {
+      'clear-day':'晴·白昼','clear-night':'晴·夜晚','partly-cloudy-day':'少云·白昼','partly-cloudy-night':'少云·夜晚',
+      'overcast':'阴','mist':'轻雾','fog':'雾','rime-fog':'雾凇雾','haze':'霾','sandstorm':'沙尘暴',
+      'drizzle':'毛毛雨','dense-drizzle':'密毛毛雨','freezing-drizzle':'冻毛毛雨',
+      'rain':'雨','heavy-rain':'暴雨','freezing-rain':'冻雨','sun-shower':'太阳雨',
+      'sleet':'雨夹雪','snow':'雪','heavy-snow':'大雪','snow-grains':'米雪','snow-shower':'阵雪','blizzard':'暴风雪',
+      'hail':'冰雹','thunderstorm':'雷暴','thunderstorm-hail':'雷暴+冰雹',
+      'aurora':'极光','rainbow':'彩虹','heat-shimmer':'热浪','tornado':'龙卷风','windy':'大风','unknown':'未知'
+    }
+    var current = 'clear-day'
+    E.CONDITIONS.forEach(function (c) {
+      var b = document.createElement('button')
+      b.textContent = COND_LABELS[c] || c
+      b.dataset.c = c
+      if (c === current) b.className = 'on'
+      b.onclick = function () {
+        current = c
+        engine.setCondition(c)
+        ;[].forEach.call(condEl.querySelectorAll('button'), function (x) { x.className = x.dataset.c === c ? 'on' : '' })
+      }
+      condEl.appendChild(b)
+    })
+
+    document.getElementById('tone').onchange = function (e) {
+      engine.setTone(e.target.value)
+      document.body.className = e.target.value === 'light' ? 'light' : ''
+    }
+    document.getElementById('opacity').oninput = function (e) { engine.setOpacity(Number(e.target.value)) }
+    document.getElementById('intensity').oninput = function (e) { engine.setIntensity(Number(e.target.value)) }
+
+    engine.setTone('dark')
+    engine.setCondition('clear-day')
+
+    setInterval(function () {
+      var s = engine.stats()
+      statsEl.textContent = s.condition + ' · ' + s.particles + 'p · ' + s.fps + 'fps · ' + s.frameMs + 'ms'
+    }, 500)
+  </script>
+</body>
+
+</html>
