@@ -18,7 +18,7 @@
 - ⚡ **动态随机生成** —— 每次天气切换，每颗粒子的速度 / 尺寸 / 相位 / 漂移方向都重新随机化，同一天气每次重排都不一样。
 - 🎚️ **可调** —— 透明度（5%–100%）、强度（粒子数 0.3–2.5×）、刷新周期、显示范围（除左侧栏 / 全屏）、忽略系统「减弱动态效果」。
 - 🧪 **试演** —— 设置页可下拉预演任意天气的视觉效果，不切真实天气。
-- 🛡️ **路由信任栅栏** —— 所有 HTTP / SSE 路由挂 `connection.requestRejection` 信任栅栏（Host/Origin 检查 + 浏览器认证），任意网页无法跨站调你的 API。
+- 🛡️ **路由信任栅栏** —— 所有 HTTP / SSE 路由声明 `auth: 'required'`：DSH 0.3.x 由宿主准入并传入 owner peer，插件只校验 peer；旧宿主回退 `connection.requestRejection`（fail-closed），拒绝统一非空 JSON，任意网页无法跨站调你的 API。
 - 📦 **零运行时依赖** —— 除可选的 `@weibaohui/dsh-plugin-kit` 事件枢纽外零 npm 运行时依赖；画布引擎纯 Canvas2D。
 
 ## 数据源
@@ -43,7 +43,7 @@ cd ~/projects/ts/dsh-plugins/dsh-weather-bg
 npm install
 npm run build:client   # 生成 client/bundle.js
 npm run check          # 语法检查
-npm test               # 离线测试（19 项）
+npm test               # 离线测试（含 0.3.0 鉴权契约回归）
 ```
 
 ## 使用
